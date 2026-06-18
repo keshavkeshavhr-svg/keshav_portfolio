@@ -1057,8 +1057,8 @@
     .github-header { text-align: center; margin-bottom: 60px; }
     .github-header .section-sub { margin: 0 auto; }
     .github-cards-grid {
-      display: grid; grid-template-columns: repeat(2, 1fr);
-      gap: 24px; max-width: 900px; margin: 0 auto;
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 24px; max-width: 1000px; margin: 0 auto;
     }
     .github-card {
       padding: 32px; display: flex; flex-direction: column; align-items: center;
@@ -1286,6 +1286,7 @@
       .about-grid { grid-template-columns: 1fr; gap: 40px; }
       .about-img-wrap { order: -1; }
       .achievements-grid { grid-template-columns: repeat(2, 1fr); }
+      .github-cards-grid { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 768px) {
       .section { padding: 70px 0; }
@@ -1440,7 +1441,7 @@
 
         <div class="hero-stats reveal" style="transition-delay:0.7s">
           <div class="hero-stat-item">
-            <div class="hero-stat-num" data-count="3">0</div>
+            <div class="hero-stat-num" data-count="3" id="hero-projects-count">0</div>
             <div class="hero-stat-label">Projects Built</div>
           </div>
           <div class="hero-stat-item">
@@ -1532,7 +1533,7 @@
             </div>
             <div class="about-stats-grid">
               <div class="about-stat-card">
-                <span class="about-stat-num" data-count="3">0</span>
+                <span class="about-stat-num" data-count="3" id="about-projects-count">0</span>
                 <span class="about-stat-label">Projects</span>
               </div>
               <div class="about-stat-card">
@@ -2025,13 +2026,18 @@
       <div class="github-cards-grid">
         <div class="glass-card github-card reveal" style="transition-delay:0.1s">
           <div class="github-card-icon">📦</div>
-          <div class="github-card-num" data-count="3">0</div>
+          <div class="github-card-num" data-count="3" id="github-repos-count">0</div>
           <div class="github-card-label">Public Repositories</div>
         </div>
         <div class="glass-card github-card reveal" style="transition-delay:0.2s">
           <div class="github-card-icon">⭐</div>
-          <div class="github-card-num" data-count="12">0</div>
+          <div class="github-card-num" data-count="12" id="github-stars-count">0</div>
           <div class="github-card-label">Stars Earned</div>
+        </div>
+        <div class="glass-card github-card reveal" style="transition-delay:0.3s">
+          <div class="github-card-icon">🔥</div>
+          <div class="github-card-num" data-count="0" id="github-commits-count">—</div>
+          <div class="github-card-label">Total Commits</div>
         </div>
       </div>
 
@@ -2429,12 +2435,13 @@
     function animateCounter(el, target, duration = 1800) {
       let start = 0;
       const suffix = el.dataset.suffix || '';
-      const step = target / (duration / 16);
       const timer = setInterval(() => {
-        start = Math.min(start + step, target);
+        const currentTarget = parseInt(el.dataset.count) || target;
+        const step = currentTarget / (duration / 16);
+        start = Math.min(start + step, currentTarget);
         el.textContent = Math.floor(start) + suffix;
-        if (start >= target) {
-          el.textContent = target + suffix;
+        if (start >= currentTarget) {
+          el.textContent = currentTarget + suffix;
           clearInterval(timer);
         }
       }, 16);
@@ -2738,6 +2745,102 @@
     const rippleStyle = document.createElement('style');
     rippleStyle.textContent = `@keyframes rippleEffect{to{transform:scale(2.5);opacity:0;}}`;
     document.head.appendChild(rippleStyle);
+
+    // ========================
+    // DYNAMIC GITHUB STATS
+    // ========================
+    async function fetchGitHubStats() {
+      const username = 'keshavkeshavhr-svg';
+      const repoCountElements = [
+        document.getElementById('hero-projects-count'),
+        document.getElementById('about-projects-count'),
+        document.getElementById('github-repos-count')
+      ];
+      const starCountElement = document.getElementById('github-stars-count');
+      const commitCountElement = document.getElementById('github-commits-count');
+
+      try {
+        // Fetch profile to get public repository count
+        const profileResponse = await fetch(`https://api.github.com/users/${username}`);
+        if (!profileResponse.ok) throw new Error('Failed to fetch GitHub profile');
+        const profileData = await profileResponse.json();
+        const publicRepos = profileData.public_repos;
+
+        // Fetch repositories to calculate total stars
+        const reposResponse = await fetch(`https://api.github.com/users/${username}/repos?per_page=100`);
+        if (!reposResponse.ok) throw new Error('Failed to fetch GitHub repositories');
+        const reposData = await reposResponse.json();
+        
+        let totalStars = 0;
+        reposData.forEach(repo => {
+          totalStars += repo.stargazers_count || 0;
+        });
+
+        // Fetch total commits across all repos using Link header trick
+        let totalCommits = 0;
+        const commitPromises = reposData
+          .filter(repo => !repo.fork)
+          .map(async repo => {
+            try {
+              const r = await fetch(
+                `https://api.github.com/repos/${username}/${repo.name}/commits?author=${username}&per_page=1`
+              );
+              if (!r.ok) return 0;
+              const link = r.headers.get('Link');
+              if (link) {
+                const match = link.match(/&page=(\d+)>; rel="last"/);
+                return match ? parseInt(match[1]) : 1;
+              }
+              const data = await r.json();
+              return Array.isArray(data) ? data.length : 0;
+            } catch { return 0; }
+          });
+        const commitCounts = await Promise.all(commitPromises);
+        totalCommits = commitCounts.reduce((a, b) => a + b, 0);
+
+        // Update the data-count attributes for repositories count
+        repoCountElements.forEach(el => {
+          if (el) {
+            el.dataset.count = publicRepos;
+            if (el.dataset.animated === 'true') {
+              el.textContent = publicRepos;
+            }
+          }
+        });
+
+        // Update the data-count attribute for total stars
+        if (starCountElement) {
+          starCountElement.dataset.count = totalStars;
+          if (starCountElement.dataset.animated === 'true') {
+            starCountElement.textContent = totalStars;
+          }
+        }
+
+        // Update the commits count
+        if (commitCountElement) {
+          commitCountElement.dataset.count = totalCommits;
+          if (totalCommits > 0) {
+            commitCountElement.textContent = totalCommits;
+            // Animate it
+            let c = 0;
+            const step = totalCommits / (1800 / 16);
+            const t = setInterval(() => {
+              c = Math.min(c + step, totalCommits);
+              commitCountElement.textContent = Math.floor(c);
+              if (c >= totalCommits) { commitCountElement.textContent = totalCommits; clearInterval(t); }
+            }, 16);
+          } else {
+            commitCountElement.textContent = '0';
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching/updating GitHub stats:', error);
+        if (commitCountElement) commitCountElement.textContent = 'N/A';
+      }
+    }
+
+    // Call fetchGitHubStats as early as possible (on DOMContentLoaded)
+    document.addEventListener('DOMContentLoaded', fetchGitHubStats);
 
     // ========================
     // MOBILE DETECTION
